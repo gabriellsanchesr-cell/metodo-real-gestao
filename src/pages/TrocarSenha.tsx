@@ -53,7 +53,7 @@ export default function TrocarSenha() {
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md shadow-lg border-0">
         <CardHeader className="text-center space-y-4 pb-2">
-          <img src="/logo.png" alt="Gabriel Sanches" className="h-20 mx-auto" />
+          <img src="/email/icone-gabriel-sanches.png" alt="Gabriel Sanches" className="h-16 w-16 mx-auto" />
           <div>
             <CardTitle className="text-2xl font-bold text-foreground">Trocar Senha</CardTitle>
             <CardDescription className="mt-1">Por segurança, defina uma nova senha para continuar.</CardDescription>

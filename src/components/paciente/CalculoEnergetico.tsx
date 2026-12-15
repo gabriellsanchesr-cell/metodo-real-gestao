@@ -1,4 +1,5 @@
 import { buscarUltimoPeso } from "@/lib/pesoApi";
+import { alturaEmCm } from "@/lib/rascunho";
 import { useState, useMemo, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -81,7 +82,7 @@ export function CalculoEnergetico({ paciente }: Props) {
 
   // Input state
   const [peso, setPeso] = useState(String(paciente.peso_inicial || ""));
-  const [altura, setAltura] = useState(String(paciente.altura ? paciente.altura * 100 : ""));
+  const [altura, setAltura] = useState(String(alturaEmCm(paciente.altura) ?? ""));
   const [mlg, setMlg] = useState("");
   const [idade, setIdade] = useState(() => {
     const i = calcIdade(paciente.data_nascimento);
@@ -120,7 +121,8 @@ export function CalculoEnergetico({ paciente }: Props) {
 
   // ─── Calculate results in real time ───────────────────────────────
   const results = useMemo(() => {
-    const p = Number(peso), h = Number(altura), i = Number(idade), m = Number(mlg);
+    const n = (v: string) => Number(String(v).replace(",", "."));
+    const p = n(peso), h = n(altura), i = n(idade), m = n(mlg);
     const sexoNorm = normalizarSexo(sexo);
     if (!p || !h || !i || !sexoNorm) return null;
 

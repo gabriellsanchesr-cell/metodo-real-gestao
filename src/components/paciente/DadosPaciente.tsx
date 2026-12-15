@@ -1,4 +1,6 @@
 import { dataLocal } from "@/lib/datas";
+import { alturaEmCm } from "@/lib/rascunho";
+import { normalizarSexo } from "@/lib/antropometria";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Pencil } from "lucide-react";
@@ -20,9 +22,15 @@ const faseLabels: Record<string, string> = {
 };
 
 function calcIMC(peso: number | null, altura: number | null): string {
-  if (!peso || !altura || altura <= 0) return "—";
-  const imc = peso / (altura * altura);
-  return imc.toFixed(1);
+  const cm = alturaEmCm(altura);
+  if (!peso || !cm) return "—";
+  const m = cm / 100;
+  return (peso / (m * m)).toFixed(1).replace(".", ",");
+}
+
+function sexoLegivel(s: string | null | undefined) {
+  const n = normalizarSexo(s ?? null);
+  return n === "M" ? "Masculino" : n === "F" ? "Feminino" : s || "—";
 }
 
 function calcAge(dob: string | null): string {
@@ -48,7 +56,7 @@ export function DadosPaciente({ paciente, onEdit }: Props) {
             <Row label="Nome" value={paciente.nome_completo} />
             <Row label="Nascimento" value={paciente.data_nascimento ? new Date(paciente.data_nascimento + "T12:00:00").toLocaleDateString("pt-BR") : "—"} />
             <Row label="Idade" value={calcAge(paciente.data_nascimento)} />
-            <Row label="Sexo" value={paciente.sexo === "M" ? "Masculino" : paciente.sexo === "F" ? "Feminino" : paciente.sexo || "—"} />
+            <Row label="Sexo" value={sexoLegivel(paciente.sexo)} />
             <Row label="Telefone" value={paciente.telefone || "—"} />
             <Row label="E-mail" value={paciente.email || "—"} />
           </CardContent>
@@ -61,7 +69,7 @@ export function DadosPaciente({ paciente, onEdit }: Props) {
           </CardHeader>
           <CardContent className="text-sm space-y-2.5">
             <Row label="Peso Inicial" value={paciente.peso_inicial ? `${paciente.peso_inicial} kg` : "—"} />
-            <Row label="Altura" value={paciente.altura ? `${paciente.altura} m` : "—"} />
+            <Row label="Altura" value={alturaEmCm(paciente.altura) ? `${(alturaEmCm(paciente.altura)! / 100).toFixed(2).replace(".", ",")} m` : "—"} />
             <Row label="IMC" value={calcIMC(paciente.peso_inicial, paciente.altura)} />
             <Row label="Atividade Física" value={nivelLabels[paciente.nivel_atividade] || "—"} />
             <Row label="Objetivo" value={objetivoLabels[paciente.objetivo] || paciente.objetivo_outro || "—"} />

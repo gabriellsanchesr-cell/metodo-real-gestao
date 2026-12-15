@@ -166,7 +166,7 @@ export function PortalChat({ paciente }: Props) {
       {/* Header */}
       <div className="flex items-center gap-3 pb-3 border-b border-border mb-2">
         <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-          <img src="/logo.png" alt="Nutricionista" className="h-8 w-8 rounded-full object-contain" />
+          <img src="/email/icone-gabriel-sanches.png" alt="Nutricionista" className="h-8 w-8 rounded-full object-contain" />
         </div>
         <div>
           <p className="text-sm font-semibold text-foreground">Gabriel Sanches</p>

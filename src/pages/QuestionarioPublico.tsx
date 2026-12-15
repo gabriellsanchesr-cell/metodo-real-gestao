@@ -86,7 +86,7 @@ export default function QuestionarioPublico() {
     <div className="min-h-screen bg-[#F4F5FA] py-8 px-4">
       <div className="max-w-2xl mx-auto space-y-6">
         <div className="text-center space-y-2">
-          <img src="/logo.png" alt="Logo" className="h-10 mx-auto" />
+          <img src="/email/icone-gabriel-sanches.png" alt="Gabriel Sanches Nutrição" className="h-12 w-12 mx-auto" />
           <h1 className="text-2xl font-bold text-[#0E1E35]">{TIPO_LABELS[questionario.tipo] || "Questionário"}</h1>
           <p className="text-muted-foreground">Responda as perguntas abaixo.</p>
         </div>

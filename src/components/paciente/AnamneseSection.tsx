@@ -9,6 +9,7 @@ import { ClipboardCopy, FileText, Edit, User, Stethoscope, Loader2, Save, X } fr
 import { FormularioClinicoEdicao, FormularioClinicoLeitura } from "@/components/FormularioClinico";
 import { ANAMNESE_MODELO, ANAMNESE_SECOES } from "@/lib/anamneseModelo";
 import { progresso, type Respostas } from "@/lib/formularios";
+import { alturaEmCm, apagarRascunho, lerRascunho, quandoFoi, useRascunho } from "@/lib/rascunho";
 
 /** Campos de texto da anamnese antiga (antes do modelo do Word). Só leitura. */
 const SECOES_ANTIGAS = [
@@ -43,6 +44,22 @@ export function AnamneseSection({ paciente }: Props) {
   const [editando, setEditando] = useState(false);
   const [saving, setSaving] = useState(false);
   const [valores, setValores] = useState<Respostas>({});
+  const [rascunhoEm, setRascunhoEm] = useState<Date | null>(null);
+  const chaveRascunho = `anamnese:${paciente.id}`;
+  const alterado = editando && JSON.stringify(valores) !== JSON.stringify(anamnese?.respostas ?? {});
+  useRascunho(editando ? chaveRascunho : null, valores, alterado);
+
+  // Havia algo digitado e não salvo (página recarregou, aba fechou): reabre a edição com ele.
+  useEffect(() => {
+    if (loading || editando) return;
+    const r = lerRascunho<Respostas>(chaveRascunho);
+    if (r) {
+      setValores((v) => ({ ...v, ...r.dados }));
+      setRascunhoEm(r.em);
+      setEditando(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -66,7 +83,7 @@ export function AnamneseSection({ paciente }: Props) {
     setValores((v) => ({
       ...v,
       peso: v.peso ?? paciente.peso_inicial ?? "",
-      altura: v.altura ?? (paciente.altura ? Math.round(Number(paciente.altura) * (Number(paciente.altura) < 3 ? 100 : 1)) : ""),
+      altura: v.altura ?? alturaEmCm(paciente.altura) ?? "",
     }));
     setEditando(true);
   };
@@ -83,6 +100,8 @@ export function AnamneseSection({ paciente }: Props) {
         const falta = /respostas|modelo/.test(error.message ?? "");
         throw new Error(falta ? "Falta aplicar no banco o SQL da anamnese nova (20261116120000)." : error.message);
       }
+      apagarRascunho(chaveRascunho);
+      setRascunhoEm(null);
       toast({ title: "Anamnese salva" });
       setEditando(false);
       carregar();
@@ -129,10 +148,22 @@ export function AnamneseSection({ paciente }: Props) {
             <p className="text-xs text-muted-foreground">{feitos} de {total} campos preenchidos</p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => { setEditando(false); carregar(); }} disabled={saving}><X className="h-4 w-4 mr-1" /> Cancelar</Button>
+            <Button variant="outline" onClick={() => {
+              if (alterado && !window.confirm("Descartar o que você digitou e ainda não salvou?")) return;
+              apagarRascunho(chaveRascunho);
+              setRascunhoEm(null);
+              setEditando(false);
+              carregar();
+            }} disabled={saving}><X className="h-4 w-4 mr-1" /> Cancelar</Button>
             <Button onClick={salvar} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />} Salvar</Button>
           </div>
         </div>
+        {rascunhoEm && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+            <Save className="h-4 w-4 text-primary" />
+            <span>Recuperei o que você tinha digitado {quandoFoi(rascunhoEm)} e ainda não tinha salvo. Confira e salve.</span>
+          </div>
+        )}
         <FormularioClinicoEdicao secoes={ANAMNESE_SECOES} valores={valores} onChange={(id, v) => setValores((s) => ({ ...s, [id]: v }))} />
         <div className="flex justify-end">
           <Button onClick={salvar} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />} Salvar anamnese</Button>
@@ -174,7 +205,9 @@ export function AnamneseSection({ paciente }: Props) {
         </div>
       </div>
 
-      {temRespostas && <FormularioClinicoLeitura secoes={ANAMNESE_SECOES} valores={anamnese.respostas} />}
+      {temRespostas && <FormularioClinicoLeitura secoes={ANAMNESE_SECOES} valores={anamnese.respostas}
+        titulo={`Anamnese clínica e nutricional: ${paciente.nome_completo}`}
+        subtitulo={`Preenchida por ${anamnese.preenchido_por === "paciente" ? "a paciente" : "nutricionista"} em ${new Date(anamnese.updated_at || anamnese.created_at).toLocaleDateString("pt-BR")}`} />}
 
       {/* Anamnese antiga, em texto: continua visível para não perder o histórico. */}
       {temTextoAntigo && (

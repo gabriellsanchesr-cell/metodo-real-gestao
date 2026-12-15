@@ -2,6 +2,8 @@ import { AvaliacaoVisual } from "@/components/AvaliacaoVisual";
 import { baixarAvaliacaoHtml } from "@/lib/avaliacaoArquivo";
 import { MEDIDAS_CORPO } from "@/lib/checkin";
 import { isoLocal } from "@/lib/datas";
+import { alturaEmCm, apagarRascunho, lerRascunho, numeroBr, quandoFoi, useRascunho } from "@/lib/rascunho";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -209,22 +211,47 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
     setAvaliacoes(data || []);
   };
 
-  const newForm = () => {
-    setForm({
-      data_avaliacao: isoLocal(),
-      protocolo_dobras: null,
-    });
-    setEditId(null);
+  // O que não muda de uma avaliação para a outra num adulto: entra pronto.
+  const CAMPOS_ESTAVEIS = ["altura", "altura_sentado", "altura_joelho", "envergadura", "diam_punho", "diam_femur", "diam_biacromial", "diam_bicrista", "protocolo_dobras"];
+  const [rascunhoEm, setRascunhoEm] = useState<Date | null>(null);
+  const [formOriginal, setFormOriginal] = useState<string>("");
+  const chaveRascunho = view === "form" ? `avaliacao:${paciente.id}:${editId ?? "nova"}` : null;
+
+  const abrirFormulario = (base: Record<string, any>, id: string | null) => {
+    const r = lerRascunho<Record<string, any>>(`avaliacao:${paciente.id}:${id ?? "nova"}`);
+    setForm(r ? { ...base, ...r.dados } : base);
+    setRascunhoEm(r ? r.em : null);
+    setFormOriginal(JSON.stringify(base));
+    setEditId(id);
     setView("form");
   };
 
-  const editForm = (av: any) => {
-    setForm({ ...av });
-    setEditId(av.id);
-    setView("form");
+  const newForm = () => {
+    const ultima = avaliacoes[0];
+    const base: Record<string, any> = { data_avaliacao: isoLocal(), protocolo_dobras: null };
+    if (ultima) for (const k of CAMPOS_ESTAVEIS) if (ultima[k] != null && ultima[k] !== "") base[k] = ultima[k];
+    // Sem avaliação anterior com altura: a do cadastro (em metro) vira cm.
+    if (!base.altura) {
+      const cm = alturaEmCm(paciente.altura);
+      if (cm) base.altura = cm;
+    }
+    abrirFormulario(base, null);
   };
+
+  const editForm = (av: any) => abrirFormulario({ ...av }, av.id);
 
   const setField = (key: string, val: any) => setForm(f => ({ ...f, [key]: val }));
+  const setNumero = (key: string, val: string) => setField(key, numeroBr(val));
+  const alterado = view === "form" && JSON.stringify(form) !== formOriginal;
+  useRascunho(chaveRascunho, form, view === "form" && alterado);
+  const [confirmarSaida, setConfirmarSaida] = useState(false);
+  const [confirmarExclusao, setConfirmarExclusao] = useState<string | null>(null);
+  const voltarParaLista = (forcar = false) => {
+    if (alterado && !forcar) { setConfirmarSaida(true); return; }
+    if (chaveRascunho) apagarRascunho(chaveRascunho);
+    setRascunhoEm(null);
+    setView("list");
+  };
 
   const previousAv = useMemo(() => {
     if (!editId) return avaliacoes[0] || null;
@@ -313,6 +340,12 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
         const { error } = await supabase.from("avaliacoes_fisicas").insert(payload as any);
         if (error) throw error;
       }
+      if (chaveRascunho) apagarRascunho(chaveRascunho);
+      setRascunhoEm(null);
+      // Cadastro sem altura: guarda a medida (em metro, como o cadastro usa).
+      if (!alturaEmCm(paciente.altura) && Number(payload.altura) > 0) {
+        await supabase.from("pacientes").update({ altura: Math.round(Number(payload.altura)) / 100 }).eq("id", paciente.id);
+      }
       toast({ title: "Avaliação salva!" });
       if (!editId && avisar) avisarPaciente(paciente.id, "avaliacao_registrada");
       setAvisar(false);
@@ -324,7 +357,10 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
   };
 
   const deleteAvaliacao = async (id: string) => {
-    await supabase.from("avaliacoes_fisicas").delete().eq("id", id);
+    const { error } = await supabase.from("avaliacoes_fisicas").delete().eq("id", id);
+    if (error) { toast({ title: "Não consegui excluir", description: error.message, variant: "destructive" }); return; }
+    apagarRascunho(`avaliacao:${paciente.id}:${id}`);
+    setSelecionadas((s) => s.filter((x) => x !== id));
     toast({ title: "Avaliação excluída" });
     loadAvaliacoes();
   };
@@ -537,10 +573,21 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
           <span className="text-foreground">Avaliação importada por IA — revise os dados antes de salvar.</span>
         </div>
       )}
+      {rascunhoEm && (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 flex flex-wrap items-center gap-2 text-sm">
+          <Save className="h-4 w-4 text-primary" />
+          <span className="text-foreground">Recuperei o que você tinha digitado {quandoFoi(rascunhoEm)} e ainda não tinha salvo.</span>
+          <Button variant="ghost" size="sm" className="ml-auto h-7" onClick={() => {
+            if (chaveRascunho) apagarRascunho(chaveRascunho);
+            setForm(JSON.parse(formOriginal || "{}"));
+            setRascunhoEm(null);
+          }}>Descartar</Button>
+        </div>
+      )}
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => setView("list")}>
+          <Button variant="ghost" size="icon" onClick={() => voltarParaLista()} aria-label="Voltar para a lista">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
@@ -550,7 +597,7 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {editId && (
             <>
               <Button variant="outline" size="sm" onClick={() => setVerVisual(true)}>
@@ -565,7 +612,7 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
               <Button variant="outline" size="sm" onClick={() => setShowExportPdf(true)}>
                 <FileDown className="h-4 w-4 mr-1" /> Exportar PDF
               </Button>
-              <Button variant="destructive" size="sm" onClick={() => { deleteAvaliacao(editId); setView("list"); }}>
+              <Button variant="destructive" size="sm" onClick={() => setConfirmarExclusao(editId)}>
                 <Trash2 className="h-4 w-4 mr-1" /> Excluir
               </Button>
             </>
@@ -579,7 +626,7 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         {/* LEFT COLUMN */}
         <div className="lg:col-span-3">
-          <Accordion type="multiple" defaultValue={["dados-basicos"]} className="space-y-3">
+          <Accordion type="multiple" defaultValue={["dados-basicos", "dobras", "circunferencias"]} className="space-y-3">
             {/* Section 1 — Basic */}
             <AccordionItem value="dados-basicos" className="border border-border rounded-xl overflow-hidden">
               <AccordionTrigger className="px-4 py-3 text-sm font-semibold hover:no-underline">
@@ -591,11 +638,11 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
               <AccordionContent className="px-4 pb-4">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <FormField label="Data" type="date" value={form.data_avaliacao || ""} onChange={v => setField("data_avaliacao", v)} />
-                  <FormField label="Peso (kg)" value={form.peso || ""} onChange={v => setField("peso", v)} />
-                  <FormField label="Altura (cm)" value={form.altura || ""} onChange={v => setField("altura", v)} />
-                  <FormField label="Altura sentado (cm)" value={form.altura_sentado || ""} onChange={v => setField("altura_sentado", v)} hint="Opcional" />
-                  <FormField label="Altura joelho (cm)" value={form.altura_joelho || ""} onChange={v => setField("altura_joelho", v)} hint="Opcional" />
-                  <FormField label="Envergadura (cm)" value={form.envergadura || ""} onChange={v => setField("envergadura", v)} hint="Opcional" />
+                  <FormField label="Peso (kg)" value={form.peso ?? ""} onChange={v => setNumero("peso", v)} anterior={previousAv?.peso} />
+                  <FormField label="Altura (cm)" value={form.altura ?? ""} onChange={v => setNumero("altura", v)} anterior={previousAv?.altura} />
+                  <FormField label="Altura sentado (cm)" value={form.altura_sentado ?? ""} onChange={v => setNumero("altura_sentado", v)} hint="Opcional" />
+                  <FormField label="Altura joelho (cm)" value={form.altura_joelho ?? ""} onChange={v => setNumero("altura_joelho", v)} hint="Opcional" />
+                  <FormField label="Envergadura (cm)" value={form.envergadura ?? ""} onChange={v => setNumero("envergadura", v)} hint="Opcional" />
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -627,8 +674,8 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
                     const isUsed = usedFields.includes(f.key);
                     return (
                       <div key={f.key} className={isUsed ? "ring-2 ring-primary/30 rounded-lg p-1" : ""}>
-                        <FormField label={f.label} value={form[f.key] || ""} onChange={v => setField(f.key, v)}
-                          highlight={isUsed} />
+                        <FormField label={f.label} value={form[f.key] ?? ""} onChange={v => setNumero(f.key, v)}
+                          highlight={isUsed} anterior={previousAv?.[f.key]} />
                       </div>
                     );
                   })}
@@ -648,7 +695,7 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
                 <p className="text-xs text-muted-foreground mb-3">Importantes para calcular RCQ, CMB e outros indicadores.</p>
                 <div className="grid grid-cols-2 gap-3">
                   {CIRC_FIELDS.map(f => (
-                    <FormField key={f.key} label={f.label} value={form[f.key] || ""} onChange={v => setField(f.key, v)} />
+                    <FormField key={f.key} label={f.label} value={form[f.key] ?? ""} onChange={v => setNumero(f.key, v)} anterior={previousAv?.[f.key]} />
                   ))}
                 </div>
               </AccordionContent>
@@ -664,10 +711,10 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
               </AccordionTrigger>
               <AccordionContent className="px-4 pb-4">
                 <div className="grid grid-cols-2 gap-3">
-                  <FormField label="Punho" value={form.diam_punho || ""} onChange={v => setField("diam_punho", v)} />
-                  <FormField label="Fêmur" value={form.diam_femur || ""} onChange={v => setField("diam_femur", v)} />
-                  <FormField label="Biacromial" value={form.diam_biacromial || ""} onChange={v => setField("diam_biacromial", v)} />
-                  <FormField label="Bicrista ilíaca" value={form.diam_bicrista || ""} onChange={v => setField("diam_bicrista", v)} />
+                  <FormField label="Punho" value={form.diam_punho ?? ""} onChange={v => setNumero("diam_punho", v)} />
+                  <FormField label="Fêmur" value={form.diam_femur ?? ""} onChange={v => setNumero("diam_femur", v)} />
+                  <FormField label="Biacromial" value={form.diam_biacromial ?? ""} onChange={v => setNumero("diam_biacromial", v)} />
+                  <FormField label="Bicrista ilíaca" value={form.diam_bicrista ?? ""} onChange={v => setNumero("diam_bicrista", v)} />
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -684,7 +731,7 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
                 <p className="text-xs text-muted-foreground mb-3">Preencha com os dados fornecidos pelo aparelho.</p>
                 <div className="grid grid-cols-2 gap-3">
                   {BIO_FIELDS.map(f => (
-                    <FormField key={f.key} label={`${f.label} (${f.unit})`} value={form[f.key] || ""} onChange={v => setField(f.key, v)} />
+                    <FormField key={f.key} label={f.unit ? `${f.label} (${f.unit})` : f.label} value={form[f.key] ?? ""} onChange={v => setNumero(f.key, v)} anterior={previousAv?.[f.key]} />
                   ))}
                 </div>
               </AccordionContent>
@@ -849,6 +896,38 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
         </div>
       </div>
 
+      <AlertDialog open={confirmarSaida} onOpenChange={setConfirmarSaida}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Sair sem salvar?</AlertDialogTitle>
+            <AlertDialogDescription>As medidas que você digitou nesta avaliação ainda não foram salvas.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continuar editando</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => voltarParaLista(true)}>Sair e descartar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!confirmarExclusao} onOpenChange={(v) => !v && setConfirmarExclusao(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir esta avaliação?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A avaliação de {form.data_avaliacao ? format(parseLocalDate(form.data_avaliacao), "dd/MM/yyyy") : "—"} sai do histórico, dos gráficos e do comparativo. Não dá para desfazer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => {
+              if (confirmarExclusao) deleteAvaliacao(confirmarExclusao);
+              setConfirmarExclusao(null);
+              voltarParaLista(true);
+            }}>Excluir</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {verVisual && editId && (
         <AvaliacaoVisual paciente={pacienteAtual} avaliacoes={avaliacoesParaVisual} avaliacaoId={editId} comparacaoInicial={comparacaoDaSelecao} onVoltar={() => setVerVisual(false)} />
       )}
@@ -874,16 +953,27 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
 }
 
 // ─── Helper Components ──────────────────────────────────────────────
-function FormField({ label, value, onChange, hint, type = "number", highlight }: {
-  label: string; value: string; onChange: (v: string) => void; hint?: string; type?: string; highlight?: boolean;
+/** Campo de medida. Aceita vírgula; mostra o valor da avaliação anterior como referência. */
+function FormField({ label, value, onChange, hint, type = "number", highlight, anterior }: {
+  label: string; value: string | number; onChange: (v: string) => void; hint?: string; type?: string; highlight?: boolean;
+  anterior?: number | string | null;
 }) {
+  const temAnterior = anterior !== null && anterior !== undefined && anterior !== "";
+  const anteriorTxt = temAnterior ? String(anterior).replace(".", ",") : "";
+  const exibido = type === "number" ? String(value ?? "").replace(".", ",") : String(value ?? "");
   return (
     <div>
-      <Label className={`text-xs font-medium ${highlight ? "text-primary" : "text-muted-foreground"}`}>
-        {label}{hint && <span className="ml-1 text-[10px] opacity-60">({hint})</span>}
+      <Label className={`flex items-baseline justify-between gap-1 text-xs font-medium ${highlight ? "text-primary" : "text-muted-foreground"}`}>
+        <span>{label}{hint && <span className="ml-1 text-[10px] opacity-60">({hint})</span>}</span>
+        {temAnterior && <span className="text-[10px] font-normal text-muted-foreground/70 tabular-nums" title="Valor da avaliação anterior">antes {anteriorTxt}</span>}
       </Label>
-      <Input type={type} value={value} onChange={e => onChange(e.target.value)}
-        className="h-11 rounded-lg bg-muted/50 border-border mt-1" />
+      <Input
+        type={type === "number" ? "text" : type}
+        inputMode={type === "number" ? "decimal" : undefined}
+        value={exibido}
+        placeholder={temAnterior ? anteriorTxt : undefined}
+        onChange={e => onChange(e.target.value)}
+        className="h-11 rounded-lg bg-muted/50 border-border mt-1 tabular-nums placeholder:text-muted-foreground/40" />
     </div>
   );
 }

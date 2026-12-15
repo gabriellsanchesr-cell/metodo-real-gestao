@@ -83,7 +83,7 @@ export default function Login() {
           {/* Logo */}
           <div className="text-center">
             <img
-              src="/logo.png"
+              src="/email/icone-gabriel-sanches.png"
               alt="Gabriel Sanches"
               className="h-16 w-auto max-w-[160px] object-contain mx-auto mb-4"
             />

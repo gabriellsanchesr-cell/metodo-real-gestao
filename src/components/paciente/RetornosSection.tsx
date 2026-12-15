@@ -20,6 +20,7 @@ import { mediaDoCheckin, pontosDeAtencao, type Checkin } from "@/lib/checkin";
 import { buscarUltimoPeso } from "@/lib/pesoApi";
 import { isoLocal } from "@/lib/datas";
 import { formatarData } from "@/lib/vencimento";
+import { apagarRascunho, lerRascunho, quandoFoi, useRascunho } from "@/lib/rascunho";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -69,6 +70,11 @@ export function RetornosSection({ paciente }: Props) {
   const [checkins, setCheckins] = useState<Checkin[]>([]);
   const [anamnese, setAnamnese] = useState<Respostas | null>(null);
   const [peso, setPeso] = useState<{ peso: number; data: string } | null>(null);
+  const [rascunhoEm, setRascunhoEm] = useState<Date | null>(null);
+  const [editData, setEditData] = useState<{ data: string; hora: string } | null>(null);
+  const chaveRascunho = aberto && editando ? `retorno:${aberto.id}` : null;
+  const alterado = !!aberto && editando && JSON.stringify(valores) !== JSON.stringify(aberto.respostas ?? {});
+  useRascunho(chaveRascunho, valores, alterado);
 
   const carregar = useCallback(async () => {
     const { data, error } = await db.from("retornos").select("*").eq("paciente_id", paciente.id).order("data_hora", { ascending: false });
@@ -124,9 +130,31 @@ export function RetornosSection({ paciente }: Props) {
   };
 
   const abrir = (r: Retorno, editar = false) => {
+    const rasc = lerRascunho<Respostas>(`retorno:${r.id}`);
     setAberto(r);
-    setValores(r.respostas ?? {});
-    setEditando(editar || !r.respostas || Object.keys(r.respostas).length === 0);
+    setValores(rasc ? { ...(r.respostas ?? {}), ...rasc.dados } : r.respostas ?? {});
+    setRascunhoEm(rasc ? rasc.em : null);
+    setEditando(!!rasc || editar || !r.respostas || Object.keys(r.respostas).length === 0);
+  };
+
+  const fechar = () => {
+    if (alterado && !window.confirm("Sair sem salvar? O que você digitou fica guardado como rascunho neste navegador.")) return;
+    setAberto(null);
+    setRascunhoEm(null);
+  };
+
+  /** Muda a data e o horário do retorno (e da consulta na Agenda, se houver). */
+  const salvarData = async () => {
+    if (!aberto || !editData) return;
+    const iso = new Date(`${editData.data}T${editData.hora || "09:00"}:00`).toISOString();
+    const { error } = await db.from("retornos").update({ data_hora: iso }).eq("id", aberto.id);
+    if (error) { toast({ title: "Não consegui mudar a data", description: error.message, variant: "destructive" }); return; }
+    if (aberto.consulta_id) await supabase.from("consultas").update({ data_hora: iso }).eq("id", aberto.consulta_id);
+    const atualizado = { ...aberto, data_hora: iso };
+    setAberto(atualizado);
+    setRetornos((l) => l.map((x) => (x.id === aberto.id ? atualizado : x)).sort((a, b) => b.data_hora.localeCompare(a.data_hora)));
+    setEditData(null);
+    toast({ title: "Data do retorno atualizada", description: aberto.consulta_id ? "A consulta na Agenda também mudou." : undefined });
   };
 
   const salvar = async () => {
@@ -138,6 +166,8 @@ export function RetornosSection({ paciente }: Props) {
       toast({ title: "Não consegui salvar", description: error.message, variant: "destructive" });
       return;
     }
+    apagarRascunho(`retorno:${aberto.id}`);
+    setRascunhoEm(null);
     toast({ title: "Retorno salvo" });
     const atualizado = { ...aberto, respostas: valores };
     setAberto(atualizado);
@@ -149,6 +179,7 @@ export function RetornosSection({ paciente }: Props) {
     if (!window.confirm(`Excluir o retorno de ${dataHora(r.data_hora)}? Não dá para desfazer. A consulta na Agenda, se houver, continua lá.`)) return;
     const { error } = await db.from("retornos").delete().eq("id", r.id);
     if (error) { toast({ title: "Não consegui excluir", description: error.message, variant: "destructive" }); return; }
+    apagarRascunho(`retorno:${r.id}`);
     setAberto(null);
     carregar();
   };
@@ -201,9 +232,15 @@ export function RetornosSection({ paciente }: Props) {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setAberto(null)}><ArrowLeft className="h-4 w-4 mr-1" /> Retornos</Button>
+            <Button variant="ghost" size="sm" onClick={fechar}><ArrowLeft className="h-4 w-4 mr-1" /> Retornos</Button>
             <div>
-              <h2 className="text-lg font-semibold text-foreground">Retorno de {dataHora(aberto.data_hora)}</h2>
+              <h2 className="text-lg font-semibold text-foreground">
+                Retorno de {dataHora(aberto.data_hora)}
+                <button type="button" className="ml-2 align-middle text-xs font-normal text-primary hover:underline"
+                  onClick={() => { const d = new Date(aberto.data_hora); setEditData({ data: isoLocal(d), hora: d.toTimeString().slice(0, 5) }); }}>
+                  mudar data
+                </button>
+              </h2>
               <p className="text-xs text-muted-foreground">{feitos} de {total} campos preenchidos</p>
             </div>
           </div>
@@ -229,6 +266,35 @@ export function RetornosSection({ paciente }: Props) {
           </div>
         </div>
 
+        {rascunhoEm && editando && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+            <Save className="h-4 w-4 text-primary" />
+            <span>Recuperei o que você tinha digitado {quandoFoi(rascunhoEm)} e ainda não tinha salvo.</span>
+            <Button variant="ghost" size="sm" className="ml-auto h-7" onClick={() => {
+              apagarRascunho(`retorno:${aberto.id}`);
+              setValores(aberto.respostas ?? {});
+              setRascunhoEm(null);
+            }}>Descartar</Button>
+          </div>
+        )}
+
+        <Dialog open={!!editData} onOpenChange={(v) => !v && setEditData(null)}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader><DialogTitle>Data e horário do retorno</DialogTitle></DialogHeader>
+            {editData && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5"><Label htmlFor="ret-edit-data">Data</Label><Input id="ret-edit-data" type="date" value={editData.data} onChange={(e) => setEditData({ ...editData, data: e.target.value })} /></div>
+                <div className="space-y-1.5"><Label htmlFor="ret-edit-hora">Horário</Label><Input id="ret-edit-hora" type="time" value={editData.hora} onChange={(e) => setEditData({ ...editData, hora: e.target.value })} /></div>
+              </div>
+            )}
+            {aberto.consulta_id && <p className="text-xs text-muted-foreground">A consulta na Agenda muda junto.</p>}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setEditData(null)}>Cancelar</Button>
+              <Button onClick={salvarData} disabled={!editData?.data}>Salvar</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
           <div className="min-w-0 space-y-4">
             {!editando && baixas.length > 0 && (
@@ -239,7 +305,7 @@ export function RetornosSection({ paciente }: Props) {
             )}
             {editando
               ? <FormularioClinicoEdicao secoes={RETORNO_SECOES} valores={valores} onChange={(id, v) => setValores((s) => ({ ...s, [id]: v }))} />
-              : <FormularioClinicoLeitura secoes={RETORNO_SECOES} valores={valores} />}
+              : <FormularioClinicoLeitura secoes={RETORNO_SECOES} valores={valores} titulo={`Retorno: ${paciente.nome_completo}`} subtitulo={dataHora(aberto.data_hora)} />}
             {editando && (
               <div className="flex justify-end">
                 <Button onClick={salvar} disabled={salvando}>{salvando ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />} Salvar retorno</Button>

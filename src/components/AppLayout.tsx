@@ -1,6 +1,7 @@
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { NotificationCenter } from "@/components/NotificationCenter";
+import { BuscaRapida } from "@/components/BuscaRapida";
 import { getPageTitle } from "@/lib/navigation";
 import { Outlet, useLocation } from "react-router-dom";
 
@@ -22,7 +23,10 @@ export function AppLayout() {
                 </span>
               )}
             </div>
-            <NotificationCenter />
+            <div className="flex items-center gap-2">
+              <BuscaRapida />
+              <NotificationCenter />
+            </div>
           </header>
           <main className="flex-1 overflow-auto p-4 md:p-8">
             {/* Largura máxima: em monitor grande o conteúdo não estica de ponta a ponta. */}

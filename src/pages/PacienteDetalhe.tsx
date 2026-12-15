@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -37,10 +37,17 @@ export default function PacienteDetalhe() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [paciente, setPaciente] = useState<any>(null);
-  const [searchParams] = useSearchParams();
-  // Permite abrir a ficha direto numa seção, ex.: /pacientes/:id?secao=contrato
-  const secaoInicial = sections.find((s) => s.id === searchParams.get("secao"))?.id ?? "visao-geral";
-  const [activeSection, setActiveSection] = useState<SectionId>(secaoInicial);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // A seção aberta fica no endereço (/pacientes/:id?secao=avaliacoes): recarregar,
+  // voltar no navegador ou mandar o link abre no mesmo lugar.
+  const activeSection: SectionId = sections.find((s) => s.id === searchParams.get("secao"))?.id ?? "visao-geral";
+  const setActiveSection = (secao: SectionId) => {
+    if (secao === activeSection) return;
+    setSearchParams(secao === "visao-geral" ? {} : { secao });
+  };
+  // Ao trocar de seção, a leitura começa do topo.
+  const areaRef = useRef<HTMLElement>(null);
+  useEffect(() => { areaRef.current?.scrollTo({ top: 0 }); }, [activeSection]);
   const [accessModal, setAccessModal] = useState<{ open: boolean; mode: "create" | "edit" }>({ open: false, mode: "create" });
   const [deleteModal, setDeleteModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -139,7 +146,7 @@ export default function PacienteDetalhe() {
   };
 
   return (
-    <div className="-m-6 flex flex-col h-[calc(100vh-3.5rem)]">
+    <div className="-m-4 md:-m-8 flex flex-col h-[calc(100vh-3.5rem)]">
       <PacienteHeader
         paciente={paciente}
         activeSection={activeSection}
@@ -155,7 +162,7 @@ export default function PacienteDetalhe() {
 
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         <PacienteSidebar active={activeSection} onSelect={setActiveSection} />
-        <main className="flex-1 overflow-y-auto bg-background p-4 md:p-6 min-w-0 w-full">
+        <main ref={areaRef} className="flex-1 overflow-y-auto bg-background p-4 md:p-6 min-w-0 w-full">
           {renderSection()}
         </main>
       </div>
