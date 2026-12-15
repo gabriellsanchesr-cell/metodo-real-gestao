@@ -109,6 +109,17 @@ export function ContratoSection({ paciente, compacto, onAbrir }: Props) {
 
   // ── Versão resumida, para a Visão Geral ───────────────────────────────
   if (compacto) {
+    // Sem período: uma linha só, para não empurrar a ficha para baixo.
+    if (!resumo) {
+      return (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-4 py-2.5 text-sm">
+          <CalendarClock className="h-4 w-4 text-primary" />
+          <span className="font-medium">Plano contratado:</span>
+          <span className="text-muted-foreground">sem período registrado</span>
+          {onAbrir && <Button size="sm" variant="outline" className="ml-auto h-8" onClick={onAbrir}>Registrar</Button>}
+        </div>
+      );
+    }
     return (
       <Card className="border-border/60 shadow-sm">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">

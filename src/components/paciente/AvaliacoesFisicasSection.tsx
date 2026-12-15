@@ -200,7 +200,8 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
     toast({ title: "Cadastro atualizado", description: "A composição corporal foi recalculada." });
   };
 
-  useEffect(() => { loadAvaliacoes(); }, [paciente.id]);
+  const [carregou, setCarregou] = useState(false);
+  useEffect(() => { setCarregou(false); loadAvaliacoes(); }, [paciente.id]);
 
   const loadAvaliacoes = async () => {
     const { data } = await supabase
@@ -209,6 +210,7 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
       .eq("paciente_id", paciente.id)
       .order("data_avaliacao", { ascending: false });
     setAvaliacoes(data || []);
+    setCarregou(true);
   };
 
   // O que não muda de uma avaliação para a outra num adulto: entra pronto.
@@ -239,6 +241,15 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
   };
 
   const editForm = (av: any) => abrirFormulario({ ...av }, av.id);
+
+  // Havia uma avaliação sendo digitada (a página recarregou, a aba fechou): reabre ela.
+  useEffect(() => {
+    if (!carregou || view !== "list") return;
+    if (lerRascunho(`avaliacao:${paciente.id}:nova`)) { newForm(); return; }
+    const editada = avaliacoes.find((a) => lerRascunho(`avaliacao:${paciente.id}:${a.id}`));
+    if (editada) editForm(editada);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carregou]);
 
   const setField = (key: string, val: any) => setForm(f => ({ ...f, [key]: val }));
   const setNumero = (key: string, val: string) => setField(key, numeroBr(val));
@@ -493,9 +504,9 @@ export function AvaliacoesFisicasSection({ paciente }: Props) {
                           )}
                         </div>
                         <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
-                          {av.peso && <span>{av.peso} kg</span>}
-                          {av.imc && <span>IMC {av.imc}</span>}
-                          {av.percentual_gordura_dobras && <span>%GC {av.percentual_gordura_dobras}%</span>}
+                          {av.peso && <span>{br(av.peso)} kg</span>}
+                          {av.imc && <span>IMC {br(Math.round(Number(av.imc) * 10) / 10)}</span>}
+                          {(av.percentual_gordura_dobras || av.bio_percentual_gordura) && <span>%GC {br(av.percentual_gordura_dobras || av.bio_percentual_gordura)}%</span>}
                         </div>
                       </div>
                     </div>
@@ -971,12 +982,14 @@ function FormField({ label, value, onChange, hint, type = "number", highlight, a
         type={type === "number" ? "text" : type}
         inputMode={type === "number" ? "decimal" : undefined}
         value={exibido}
-        placeholder={temAnterior ? anteriorTxt : undefined}
         onChange={e => onChange(e.target.value)}
         className="h-11 rounded-lg bg-muted/50 border-border mt-1 tabular-nums placeholder:text-muted-foreground/40" />
     </div>
   );
 }
+
+/** Número no jeito brasileiro: 72.5 vira "72,5". */
+const br = (v: unknown) => String(v).replace(".", ",");
 
 function ResultRow({ label, value, className = "", small }: { label: string; value: string; className?: string; small?: boolean }) {
   return (
@@ -995,7 +1008,7 @@ function DeltaBadge({ current, previous, unit, invert }: { current: number; prev
   return (
     <Badge className={`text-[10px] px-1.5 ${isGood ? "bg-success/15 text-success border-success/30" : "bg-destructive/15 text-destructive border-destructive/30"}`} variant="outline">
       {isPositive ? <TrendingUp className="h-3 w-3 mr-0.5" /> : <TrendingDown className="h-3 w-3 mr-0.5" />}
-      {isPositive ? "+" : ""}{diff}{unit}
+      {isPositive ? "+" : ""}{br(diff)}{unit ? ` ${unit}` : ""}
     </Badge>
   );
 }

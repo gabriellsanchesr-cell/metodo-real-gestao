@@ -215,7 +215,7 @@ export function FormularioClinicoLeitura({ secoes, valores, titulo, subtitulo }:
           }}><Printer className="h-4 w-4 mr-1" /> Imprimir / PDF</Button>
         </div>
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))]">
       {comResposta.map((s) => (
         <Card key={s.id} id={`leitura-${s.id}`} className="scroll-mt-4 rounded-xl break-inside-avoid">
           <CardHeader className="pb-2"><CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{s.titulo}</CardTitle></CardHeader>

@@ -188,7 +188,7 @@ export function VisaoGeral({ paciente, onNavigate }: Props) {
           rodape={pesoInicial && d.pesos.length > 1 ? `de ${num(pesoInicial.peso)} kg em ${formatarData(pesoInicial.data)}` : "precisa de dois registros"} />
         <Kpi titulo="Adesão ao plano" onClick={() => onNavigate("checkin")}
           valor={adesao !== null ? `${adesao}%` : "—"}
-          rodape={adesao !== null ? `média dos últimos ${notasCheckin.length} check-ins` : "sem check-in"} />
+          rodape={adesao !== null ? (notasCheckin.length === 1 ? "nota do último check-in" : `média dos últimos ${notasCheckin.length} check-ins`) : "sem check-in"} />
         <Kpi titulo="Próximo encontro" onClick={() => onNavigate(d.proximoRetorno && proximo === d.proximoRetorno ? "retornos" : "consultas")}
           valor={proximo ? dataHora(proximo) : "Nenhum"}
           rodape={d.ultimaConsulta ? `última consulta em ${new Date(d.ultimaConsulta).toLocaleDateString("pt-BR")}` : "nenhuma consulta realizada"} />
